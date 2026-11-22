@@ -2,12 +2,14 @@ import Image from "next/image";
 import { redirect } from "next/navigation";
 import { AdminLoginForm } from "@/components/admin/AdminLoginForm";
 import { getAdminSession, isAdminAuthConfigured } from "@/lib/admin-auth";
+import { getAppVersion } from "@/lib/version";
 
 export default async function AdminLoginPage() {
   const session = await getAdminSession();
   if (session) redirect("/admin");
 
   const configured = isAdminAuthConfigured();
+  const version = getAppVersion();
 
   return (
     <div className="relative flex min-h-screen items-center justify-center px-4 py-16">
@@ -57,6 +59,9 @@ export default async function AdminLoginPage() {
             使用你的後台帳號登入，管理網站內容、CMS 與客戶詢問。
           </p>
           <AdminLoginForm configured={configured} />
+          <p className="mt-6 text-center text-xs text-white/40" title="App version">
+            v{version}
+          </p>
         </div>
       </div>
     </div>
