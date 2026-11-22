@@ -55,7 +55,7 @@ export async function POST(request: Request) {
   const parsed = createSchema.safeParse(json);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Validation failed", details: parsed.error.flatten() },
+      { error: "請檢查帳號、名稱與密碼。密碼至少 8 碼。" },
       { status: 400 },
     );
   }
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
   const data = parsed.data;
   if (data.role === "owner" && session?.role !== "owner") {
     return NextResponse.json(
-      { error: "Only owners can create another owner" },
+      { error: "只有擁有者可以建立另一位擁有者" },
       { status: 403 },
     );
   }

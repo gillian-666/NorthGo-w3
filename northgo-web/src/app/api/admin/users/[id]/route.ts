@@ -64,12 +64,15 @@ export async function PATCH(request: Request, { params }: Props) {
 
   const parsed = patchSchema.safeParse(json);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Validation failed" }, { status: 400 });
+    return NextResponse.json(
+      { error: "請檢查欄位。若要改密碼，至少需要 8 碼。" },
+      { status: 400 },
+    );
   }
 
   if (parsed.data.role === "owner" && actorRole !== "owner") {
     return NextResponse.json(
-      { error: "Only owners can assign the owner role" },
+      { error: "只有擁有者可以指派擁有者角色" },
       { status: 403 },
     );
   }

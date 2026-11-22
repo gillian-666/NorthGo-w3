@@ -84,7 +84,11 @@ export async function verifyAdminCredentials(
   if (user) {
     if (user.status !== "active") return null;
     if (!verifyPassword(password, user.passwordHash)) return null;
-    await touchAdminUserLogin(user.id);
+    try {
+      await touchAdminUserLogin(user.id);
+    } catch (error) {
+      console.warn("[admin] last login stamp failed", error);
+    }
     return { username: user.username, user: toPublicUser(user) };
   }
 
