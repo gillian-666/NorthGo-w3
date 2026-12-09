@@ -22,5 +22,12 @@
       "database_id": "406561fc-fc6b-4151-aad8-eb1ab94e95fc",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+  // Runtime config that is not secret. Put secrets with `npx wrangler secret put`:
+  // ADMIN_SESSION_SECRET, ADMIN_PASSWORD, RESEND_API_KEY, SANITY_API_READ_TOKEN.
+  "vars": {
+    "ENQUIRE_TO_EMAIL": "info.tpe@northgo.com",
+    "ENQUIRE_FROM_EMAIL": "Northgo Website <onboarding@resend.dev>",
+    "ADMIN_USERNAME": "admin"
+  }
 }

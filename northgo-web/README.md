@@ -16,10 +16,13 @@ Open [http://localhost:3000](http://localhost:3000).
 
 | Command | Purpose |
 |---------|---------|
-| `npm run dev` | Local development |
-| `npm run build` | Production build |
-| `npm run start` | Serve production build |
+| `npm run dev` | Local development (`next dev` with the D1 binding) |
+| `npm run build` | Production Next.js build |
 | `npm run lint` | ESLint |
+| `npm run db:migrate:local` | Apply SQL migrations to local D1 |
+| `npm run db:migrate:remote` | Apply SQL migrations to remote D1 |
+| `npm run preview` | OpenNext build + local Workers preview |
+| `npm run deploy` | OpenNext build + deploy to Cloudflare Workers |
 
 ## Content
 
@@ -31,37 +34,42 @@ Open [http://localhost:3000](http://localhost:3000).
 ## Admin
 
 1. Copy `.env.example` → `.env.local` and set the three `ADMIN_*` values.
-2. Run `npm run dev` and open [http://localhost:3000/admin/login](http://localhost:3000/admin/login).
-3. Use **詢問管理** (`/admin/enquiries`) to filter, edit, annotate, change status, or delete front-end contact submissions.
-4. Open `/studio` for Sanity CMS when configured.
+2. For Workers preview and deploy, put the same runtime secrets in `northgo-web/.dev.vars` (gitignored). Do not commit that file.
+3. Run `npm run db:migrate:local` once so local D1 has the enquiry and admin tables.
+4. Run `npm run dev` and open [http://localhost:3000/admin/login](http://localhost:3000/admin/login).
+5. Use **詢問管理** (`/admin/enquiries`) to filter, edit, annotate, change status, or delete front-end contact submissions.
+6. Open `/studio` for Sanity CMS when configured.
 
-> Admin, API routes, and Studio require a Node host (local / Vercel). They are excluded from the GitHub Pages static export.
+Enquiries and admin users are stored in D1 when the `DB` binding is present. `npm run dev` loads that binding through OpenNext. If the binding is missing, those writes fall back to `data/*.json` so local work can continue.
 
 ## Cloudflare (Workers + D1)
 
-Enquiry storage uses Cloudflare D1 when the Worker binding `DB` is present; local `next dev` falls back to `data/enquiries.json` if D1 is unavailable.
+Production hosting is Cloudflare Workers. D1 database `northgo-enquiries` is bound as `DB` in `wrangler.jsonc`. Pushing `main` runs [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml): install, `wrangler d1 migrations apply northgo-enquiries --remote`, then `npm run deploy`.
+
+The first deploy uses the `workers.dev` hostname. Attaching `www.northgo.com` is a later DNS change.
+
+Non-secret runtime values live in `wrangler.jsonc` `vars` (`ENQUIRE_TO_EMAIL`, `ENQUIRE_FROM_EMAIL`, `ADMIN_USERNAME`).
+
+Worker secrets (set once; they are not in git):
 
 ```bash
 npx wrangler login
-npx wrangler d1 create northgo-enquiries
-# paste database_id into wrangler.jsonc
-npm run db:migrate:remote
-npm run deploy
+npx wrangler secret put ADMIN_SESSION_SECRET
+npx wrangler secret put ADMIN_PASSWORD
+npx wrangler secret put RESEND_API_KEY
+npx wrangler secret put SANITY_API_READ_TOKEN
 ```
 
-| Command | Purpose |
-|---------|---------|
-| `npm run db:migrate:local` | Apply SQL migrations to local D1 |
-| `npm run db:migrate:remote` | Apply SQL migrations to remote D1 |
-| `npm run preview` | OpenNext build + local Workers preview |
-| `npm run deploy` | OpenNext build + deploy to Cloudflare Workers |
+GitHub Actions needs repository secrets `CLOUDFLARE_API_TOKEN` (Workers and D1 edit) and `CLOUDFLARE_ACCOUNT_ID`. Optional repository variables, read at build time: `NEXT_PUBLIC_SITE_URL` (defaults to `https://www.northgo.com`), `NEXT_PUBLIC_SANITY_PROJECT_ID`, `NEXT_PUBLIC_SANITY_DATASET`, `NEXT_PUBLIC_GA_ID`.
+
+Legacy legal paths (`/privacy-policy`, `/terms`, `/cookie-policy`, `/disclaimer`, plus `en` / `zh-tw` / `ja` / `vi`) redirect to `/{locale}/legal/*`. Unprefixed `/legal/*` redirects to the English page. The site has no next-intl middleware, so legal pages are only served with a locale prefix.
 
 ## Launch checklist
 
-1. Set `NEXT_PUBLIC_SITE_URL`, Resend keys, and Sanity project IDs.
-2. Deploy to Cloudflare Workers (`npm run deploy`) or Vercel; verify `/sitemap.xml` and `/robots.txt`.
-3. Point DNS from Webflow to the chosen host; keep `vercel.json` 301s for legacy legal paths.
-4. Submit sitemap in Google Search Console; add `NEXT_PUBLIC_GA_ID` if needed.
+1. Set `NEXT_PUBLIC_SITE_URL`, Resend, admin, and Sanity values as Worker secrets or Actions variables.
+2. Deploy with `npm run deploy` or the GitHub Actions workflow. Confirm `/sitemap.xml`, `/robots.txt`, a contact submission in D1, and `/admin/login`.
+3. When ready, attach `www.northgo.com` to the Worker. Do not switch DNS until that hostname is serving the site.
+4. Submit the sitemap in Google Search Console; add `NEXT_PUBLIC_GA_ID` if needed.
 5. Hide social links until real URLs exist (already omitted).
 
 ## Prototype reference
