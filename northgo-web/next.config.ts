@@ -19,6 +19,30 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 const isGithubPages = process.env.GITHUB_PAGES === "1";
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
+const legalSlugs = ["privacy-policy", "terms", "cookie-policy", "disclaimer"];
+
+// Pages live at /[locale]/legal/[slug]. There is no next-intl middleware, so
+// unprefixed /legal/* does not resolve. Legacy Webflow paths were English.
+const legalRedirects = [
+  ...legalSlugs.flatMap((slug) => [
+    {
+      source: `/${slug}`,
+      destination: `/en/legal/${slug}`,
+      permanent: true,
+    },
+    {
+      source: `/:locale(en|zh-tw|ja|vi)/${slug}`,
+      destination: `/:locale/legal/${slug}`,
+      permanent: true,
+    },
+  ]),
+  {
+    source: "/legal/:slug(privacy-policy|terms|cookie-policy|disclaimer)",
+    destination: "/en/legal/:slug",
+    permanent: true,
+  },
+];
+
 const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_APP_VERSION: appVersion,
@@ -47,6 +71,9 @@ const nextConfig: NextConfig = {
               hostname: "cdn.sanity.io",
             },
           ],
+        },
+        async redirects() {
+          return legalRedirects;
         },
       }),
   turbopack: {
