@@ -5,9 +5,10 @@ import {
   canManageUsers,
   ensureBootstrapOwner,
   getAdminUserByUsername,
+  isSameAdminUser,
   listAdminUsers,
+  resolveActorRole,
   toPublicUser,
-  type AdminRole,
 } from "@/lib/admin-users";
 
 export default async function AdminUsersPage() {
@@ -16,34 +17,38 @@ export default async function AdminUsersPage() {
 
   await ensureBootstrapOwner();
   const actorUser = await getAdminUserByUsername(session.u);
-  const role = (session.role || actorUser?.role || "owner") as AdminRole;
-  if (!canManageUsers(role)) {
-    redirect("/admin");
-  }
-
-  const items = (await listAdminUsers()).map(toPublicUser);
+  const role = await resolveActorRole(session.u);
+  const manage = canManageUsers(role);
+  const actor = {
+    id: session.id || actorUser?.id,
+    username: session.u,
+    role,
+  };
+  const items = (await listAdminUsers())
+    .map(toPublicUser)
+    .filter((item) => manage || isSameAdminUser(actor, item));
+  if (!manage && items.length === 0) redirect("/admin");
 
   return (
     <div>
       <div className="mb-6">
         <p className="text-xs font-semibold tracking-[0.18em] text-[color:var(--navy-mid)] uppercase">
-          Team
+          {manage ? "Team" : "Profile"}
         </p>
         <h1 className="mt-1 font-display text-2xl font-bold text-[color:var(--navy)] sm:text-3xl">
-          使用者管理
+          {manage ? "使用者管理" : "我的資料"}
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[color:var(--muted-ink)]">
-          建立與維護後台帳號，支援擁有者、管理員與編輯者三種角色，讓團隊可同時登入協作。
+          {manage
+            ? "建立與維護後台帳號，支援擁有者、管理員、客服與業務四種角色，讓團隊可同時登入協作。"
+            : "可以更新自己的名稱、Email、頭像與密碼。不能變更角色或狀態，也不能修改其他成員。"}
         </p>
       </div>
 
       <AdminUserManager
         initialItems={items}
-        actor={{
-          id: session.id || actorUser?.id,
-          username: session.u,
-          role,
-        }}
+        actor={actor}
+        selfOnly={!manage}
       />
     </div>
   );

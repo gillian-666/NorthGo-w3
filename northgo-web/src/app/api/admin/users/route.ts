@@ -2,13 +2,17 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireUserManager } from "@/lib/require-admin";
 import {
+  adminRoleLabel,
   adminRoles,
   adminUserStatuses,
   avatarKeys,
+  canAssignRole,
   createAdminUser,
   ensureBootstrapOwner,
+  isPersonalRole,
   listAdminUsers,
   toPublicUser,
+  type AdminRole,
 } from "@/lib/admin-users";
 
 const createSchema = z.object({
@@ -61,9 +65,15 @@ export async function POST(request: Request) {
   }
 
   const data = parsed.data;
-  if (data.role === "owner" && session?.role !== "owner") {
+  const actorRole = (session?.role || "editor") as AdminRole;
+  const nextRole = data.role || "editor";
+  if (!canAssignRole(actorRole, nextRole)) {
     return NextResponse.json(
-      { error: "只有擁有者可以建立另一位擁有者" },
+      {
+        error: isPersonalRole(actorRole)
+          ? `${adminRoleLabel(actorRole)}不得修改其他成員資料，也不得新增管理者`
+          : "只有擁有者可以指派擁有者角色",
+      },
       { status: 403 },
     );
   }

@@ -2,7 +2,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type { D1Database } from "@cloudflare/workers-types";
 import { getD1 } from "@/lib/cloudflare";
 
-export const adminRoles = ["owner", "admin", "editor"] as const;
+export const adminRoles = ["owner", "admin", "editor", "sales"] as const;
 export type AdminRole = (typeof adminRoles)[number];
 
 export const adminUserStatuses = ["active", "disabled"] as const;
@@ -406,8 +406,47 @@ export async function deleteAdminUser(id: string) {
   return true;
 }
 
+export function defaultAdminRole(username?: string): AdminRole {
+  const bootstrap = process.env.ADMIN_USERNAME?.trim().toLowerCase() || "";
+  if (bootstrap && username?.trim().toLowerCase() === bootstrap) return "owner";
+  return "editor";
+}
+
+export async function resolveActorRole(username: string): Promise<AdminRole> {
+  const user = await getAdminUserByUsername(username);
+  if (user?.role) return user.role;
+  return defaultAdminRole(username);
+}
+
+export function isSameAdminUser(
+  actor: { id?: string; username?: string },
+  target: { id?: string; username?: string },
+) {
+  if (actor.id && target.id && actor.id === target.id) return true;
+  const left = actor.username?.trim().toLowerCase();
+  const right = target.username?.trim().toLowerCase();
+  return Boolean(left && right && left === right);
+}
+
+export function isPersonalRole(role: AdminRole | undefined) {
+  return role === "editor" || role === "sales";
+}
+
+export function adminRoleLabel(role: AdminRole | undefined) {
+  if (role === "owner") return "擁有者";
+  if (role === "admin") return "管理員";
+  if (role === "sales") return "業務";
+  return "客服";
+}
+
 export function canManageUsers(role: AdminRole | undefined) {
   return role === "owner" || role === "admin";
+}
+
+export function canAssignRole(actorRole: AdminRole | undefined, role: AdminRole) {
+  if (actorRole === "owner") return true;
+  if (actorRole === "admin") return role !== "owner";
+  return false;
 }
 
 export function canMutateTarget(

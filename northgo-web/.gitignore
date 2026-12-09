@@ -36,6 +36,7 @@ yarn-error.log*
 # local admin stores
 /data/enquiries.json
 /data/admin-users.json
+/data/site-menus.json
 
 # vercel
 .vercel

@@ -23,7 +23,7 @@ export function AdminLogoutButton() {
       type="button"
       onClick={onLogout}
       disabled={pending}
-      className="rounded-full border border-[color:var(--navy)]/15 bg-white px-4 py-2 text-sm font-medium text-[color:var(--navy)]/80 transition hover:border-[color:var(--navy)]/35 hover:text-[color:var(--navy)] disabled:opacity-60"
+      className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-[color:var(--navy)] transition hover:bg-white/85 disabled:opacity-60"
     >
       {pending ? "登出中…" : "登出"}
     </button>

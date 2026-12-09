@@ -1,15 +1,24 @@
 import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
-import { serviceSlugs } from "@/lib/site";
 import { assetPath } from "@/lib/paths";
 import { getAppVersion } from "@/lib/version";
+import type { PublicNavItem } from "@/lib/site-menus";
 
-export async function Footer() {
+export async function Footer({ items }: { items: PublicNavItem[] }) {
   const t = await getTranslations("footer");
-  const tn = await getTranslations("nav");
-  const ts = await getTranslations("services");
   const year = new Date().getFullYear();
   const version = getAppVersion();
+  const menu = items;
+  const roots = menu
+    .filter((item) => !item.parentId)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const group = roots.find((item) => item.kind === "group");
+  const serviceLinks = group
+    ? menu
+        .filter((item) => item.parentId === group.id && item.kind === "link")
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+    : [];
+  const companyLinks = roots.filter((item) => item.kind === "link");
 
   return (
     <footer className="mt-auto border-t border-white/10 bg-[color:var(--navy-deep)] text-white">
@@ -29,13 +38,13 @@ export async function Footer() {
 
         <div>
           <p className="text-xs tracking-wider text-white/50 uppercase">
-            {t("services")}
+            {group?.label || t("services")}
           </p>
           <ul className="mt-3 space-y-2 text-sm">
-            {serviceSlugs.map((slug) => (
-              <li key={slug}>
-                <Link href={`/services/${slug}`} className="hover:text-cyan">
-                  {ts(slug)}
+            {serviceLinks.map((item) => (
+              <li key={item.id}>
+                <Link href={item.href as "/about"} className="hover:text-cyan">
+                  {item.label}
                 </Link>
               </li>
             ))}
@@ -47,26 +56,13 @@ export async function Footer() {
             {t("company")}
           </p>
           <ul className="mt-3 space-y-2 text-sm">
-            <li>
-              <Link href="/about" className="hover:text-cyan">
-                {tn("about")}
-              </Link>
-            </li>
-            <li>
-              <Link href="/locations" className="hover:text-cyan">
-                {tn("locations")}
-              </Link>
-            </li>
-            <li>
-              <Link href="/news" className="hover:text-cyan">
-                {tn("news")}
-              </Link>
-            </li>
-            <li>
-              <Link href="/contact" className="hover:text-cyan">
-                {tn("contact")}
-              </Link>
-            </li>
+            {companyLinks.map((item) => (
+              <li key={item.id}>
+                <Link href={item.href as "/about"} className="hover:text-cyan">
+                  {item.label}
+                </Link>
+              </li>
+            ))}
           </ul>
         </div>
 

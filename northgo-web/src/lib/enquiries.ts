@@ -24,6 +24,7 @@ export type EnquiryRecord = {
   delivery: "email" | "log";
   status: EnquiryStatus;
   notes: string;
+  handlerUsername?: string;
 };
 
 export type EnquiryUpdateInput = Partial<
@@ -38,8 +39,14 @@ export type EnquiryUpdateInput = Partial<
     | "message"
     | "status"
     | "notes"
+    | "handlerUsername"
   >
 >;
+
+export type EnquiryListOptions = {
+  status?: EnquiryStatus;
+  handlerUsername?: string;
+};
 
 type Store = { items: EnquiryRecord[] };
 
@@ -57,6 +64,7 @@ type EnquiryRow = {
   delivery: string;
   status: string;
   notes: string;
+  handler_username?: string | null;
 };
 
 function normalize(
@@ -79,6 +87,7 @@ function normalize(
       ? (item.status as EnquiryStatus)
       : "new",
     notes: item.notes || "",
+    handlerUsername: item.handlerUsername?.trim().toLowerCase() || undefined,
   };
 }
 
@@ -97,6 +106,7 @@ function rowToRecord(row: EnquiryRow): EnquiryRecord {
     delivery: row.delivery === "email" ? "email" : "log",
     status: row.status as EnquiryStatus,
     notes: row.notes || "",
+    handlerUsername: row.handler_username || undefined,
   });
 }
 
@@ -131,22 +141,77 @@ async function writeStore(store: Store) {
   await writeFile(dataFile, `${JSON.stringify(store, null, 2)}\n`, "utf8");
 }
 
-async function listFromD1(db: D1Database, limit: number, status?: EnquiryStatus) {
-  if (status) {
+let opened: Promise<{ db: D1Database | null; handler: boolean }> | null = null;
+
+function isReadonlyError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("SQLITE_READONLY");
+}
+
+async function openDb() {
+  if (!opened) {
+    opened = (async () => {
+      const db = await getD1();
+      if (!db) return { db: null, handler: false };
+      try {
+        await db.prepare(`ALTER TABLE enquiries ADD COLUMN handler_username TEXT`).run();
+        return { db, handler: true };
+      } catch (error) {
+        if (isReadonlyError(error)) return { db: null, handler: false };
+        const message = error instanceof Error ? error.message : String(error);
+        if (/duplicate column/i.test(message)) return { db, handler: true };
+        try {
+          await db.prepare(`SELECT handler_username FROM enquiries LIMIT 1`).first();
+          return { db, handler: true };
+        } catch (probe) {
+          if (isReadonlyError(probe)) return { db: null, handler: false };
+          return { db, handler: false };
+        }
+      }
+    })();
+  }
+  return opened;
+}
+
+function matchesEnquiry(item: EnquiryRecord, options?: EnquiryListOptions) {
+  if (options?.status && item.status !== options.status) return false;
+  const handler = options?.handlerUsername?.trim().toLowerCase();
+  if (handler && item.handlerUsername?.toLowerCase() !== handler) return false;
+  return true;
+}
+
+async function listFromD1(
+  db: D1Database,
+  limit: number,
+  options: EnquiryListOptions | undefined,
+  handlerSupported: boolean,
+): Promise<EnquiryRecord[]> {
+  const status = options?.status;
+  const handler = options?.handlerUsername?.trim().toLowerCase();
+  const withHandler = Boolean(handler) && handlerSupported;
+  if (!handler || withHandler) {
+    const where: string[] = [];
+    const binds: Array<string | number> = [];
+    if (status) {
+      where.push("status = ?");
+      binds.push(status);
+    }
+    if (withHandler && handler) {
+      where.push("lower(handler_username) = ?");
+      binds.push(handler);
+    }
+    const sql = `SELECT * FROM enquiries${
+      where.length ? ` WHERE ${where.join(" AND ")}` : ""
+    } ORDER BY created_at DESC LIMIT ?`;
     const { results } = await db
-      .prepare(
-        `SELECT * FROM enquiries WHERE status = ? ORDER BY created_at DESC LIMIT ?`,
-      )
-      .bind(status, limit)
+      .prepare(sql)
+      .bind(...binds, limit)
       .all<EnquiryRow>();
     return (results || []).map(rowToRecord);
   }
 
-  const { results } = await db
-    .prepare(`SELECT * FROM enquiries ORDER BY created_at DESC LIMIT ?`)
-    .bind(limit)
-    .all<EnquiryRow>();
-  return (results || []).map(rowToRecord);
+  const items = await listFromD1(db, 500, { status }, handlerSupported);
+  return items.filter((item) => matchesEnquiry(item, options)).slice(0, limit);
 }
 
 async function getFromD1(db: D1Database, id: string) {
@@ -157,7 +222,35 @@ async function getFromD1(db: D1Database, id: string) {
   return row ? rowToRecord(row) : null;
 }
 
-async function insertD1(db: D1Database, record: EnquiryRecord) {
+async function insertD1(db: D1Database, record: EnquiryRecord, withHandler: boolean) {
+  if (withHandler) {
+    await db
+      .prepare(
+        `INSERT INTO enquiries (
+          id, created_at, updated_at, name, company, email, phone, service,
+          trade_lane, message, delivery, status, notes, handler_username
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        record.id,
+        record.createdAt,
+        record.updatedAt,
+        record.name,
+        record.company,
+        record.email,
+        record.phone || null,
+        record.service || null,
+        record.tradeLane || null,
+        record.message,
+        record.delivery,
+        record.status,
+        record.notes,
+        record.handlerUsername || null,
+      )
+      .run();
+    return record;
+  }
+
   await db
     .prepare(
       `INSERT INTO enquiries (
@@ -184,7 +277,12 @@ async function insertD1(db: D1Database, record: EnquiryRecord) {
   return record;
 }
 
-async function updateD1(db: D1Database, id: string, patch: EnquiryUpdateInput) {
+async function updateD1(
+  db: D1Database,
+  id: string,
+  patch: EnquiryUpdateInput,
+  withHandler: boolean,
+) {
   const current = await getFromD1(db, id);
   if (!current) return null;
   const next = normalize({
@@ -197,23 +295,45 @@ async function updateD1(db: D1Database, id: string, patch: EnquiryUpdateInput) {
   });
   await db
     .prepare(
-      `UPDATE enquiries SET
+      withHandler
+        ? `UPDATE enquiries SET
+        updated_at = ?, name = ?, company = ?, email = ?, phone = ?, service = ?,
+        trade_lane = ?, message = ?, status = ?, notes = ?, handler_username = ?
+      WHERE id = ?`
+        : `UPDATE enquiries SET
         updated_at = ?, name = ?, company = ?, email = ?, phone = ?, service = ?,
         trade_lane = ?, message = ?, status = ?, notes = ?
       WHERE id = ?`,
     )
     .bind(
-      next.updatedAt,
-      next.name,
-      next.company,
-      next.email,
-      next.phone || null,
-      next.service || null,
-      next.tradeLane || null,
-      next.message,
-      next.status,
-      next.notes,
-      id,
+      ...(withHandler
+        ? [
+            next.updatedAt,
+            next.name,
+            next.company,
+            next.email,
+            next.phone || null,
+            next.service || null,
+            next.tradeLane || null,
+            next.message,
+            next.status,
+            next.notes,
+            next.handlerUsername || null,
+            id,
+          ]
+        : [
+            next.updatedAt,
+            next.name,
+            next.company,
+            next.email,
+            next.phone || null,
+            next.service || null,
+            next.tradeLane || null,
+            next.message,
+            next.status,
+            next.notes,
+            id,
+          ]),
     )
     .run();
   return next;
@@ -227,30 +347,63 @@ async function deleteFromD1(db: D1Database, id: string) {
   return (result.meta?.changes ?? 0) > 0;
 }
 
-async function countFromD1(db: D1Database, status?: EnquiryStatus) {
-  if (status) {
-    const row = await db
-      .prepare(`SELECT COUNT(*) as total FROM enquiries WHERE status = ?`)
-      .bind(status)
-      .first<{ total: number }>();
-    return Number(row?.total || 0);
+async function countFromD1(
+  db: D1Database,
+  options: EnquiryListOptions | undefined,
+  handlerSupported: boolean,
+) {
+  const handler = options?.handlerUsername?.trim().toLowerCase();
+  const withHandler = Boolean(handler) && handlerSupported;
+  if (handler && !withHandler) {
+    const items = await listFromD1(db, 500, options, handlerSupported);
+    return items.length;
   }
-  const row = await db
-    .prepare(`SELECT COUNT(*) as total FROM enquiries`)
-    .first<{ total: number }>();
+  const where: string[] = [];
+  const binds: string[] = [];
+  if (options?.status) {
+    where.push("status = ?");
+    binds.push(options.status);
+  }
+  if (withHandler && handler) {
+    where.push("lower(handler_username) = ?");
+    binds.push(handler);
+  }
+  const sql = `SELECT COUNT(*) as total FROM enquiries${
+    where.length ? ` WHERE ${where.join(" AND ")}` : ""
+  }`;
+  const query = db.prepare(sql);
+  const row = await (binds.length ? query.bind(...binds) : query).first<{
+    total: number;
+  }>();
   return Number(row?.total || 0);
 }
 
-async function countByStatusFromD1(db: D1Database) {
+async function countByStatusFromD1(
+  db: D1Database,
+  handlerUsername: string | undefined,
+  handlerSupported: boolean,
+) {
   const counts: Record<EnquiryStatus, number> = {
     new: 0,
     in_progress: 0,
     replied: 0,
     closed: 0,
   };
-  const { results } = await db
-    .prepare(`SELECT status, COUNT(*) as total FROM enquiries GROUP BY status`)
-    .all<{ status: string; total: number }>();
+  const handler = handlerUsername?.trim().toLowerCase();
+  const withHandler = Boolean(handler) && handlerSupported;
+  if (handler && !withHandler) {
+    const items = await listFromD1(db, 500, { handlerUsername: handler }, handlerSupported);
+    for (const item of items) counts[item.status] += 1;
+    return counts;
+  }
+  const sql = withHandler
+    ? `SELECT status, COUNT(*) as total FROM enquiries WHERE lower(handler_username) = ? GROUP BY status`
+    : `SELECT status, COUNT(*) as total FROM enquiries GROUP BY status`;
+  const query = db.prepare(sql);
+  const { results } = await (withHandler && handler
+    ? query.bind(handler)
+    : query
+  ).all<{ status: string; total: number }>();
   for (const row of results || []) {
     if (enquiryStatuses.includes(row.status as EnquiryStatus)) {
       counts[row.status as EnquiryStatus] = Number(row.total || 0);
@@ -259,19 +412,16 @@ async function countByStatusFromD1(db: D1Database) {
   return counts;
 }
 
-export async function listEnquiries(limit = 100, status?: EnquiryStatus) {
-  const db = await getD1();
-  if (db) return listFromD1(db, limit, status);
+export async function listEnquiries(limit = 100, options?: EnquiryListOptions) {
+  const { db, handler } = await openDb();
+  if (db) return listFromD1(db, limit, options, handler);
 
   const store = await readStore();
-  const items = status
-    ? store.items.filter((item) => item.status === status)
-    : store.items;
-  return items.slice(0, limit);
+  return store.items.filter((item) => matchesEnquiry(item, options)).slice(0, limit);
 }
 
 export async function getEnquiry(id: string) {
-  const db = await getD1();
+  const { db } = await openDb();
   if (db) return getFromD1(db, id);
 
   const store = await readStore();
@@ -292,8 +442,8 @@ export async function addEnquiry(
     ...input,
   });
 
-  const db = await getD1();
-  if (db) return insertD1(db, record);
+  const { db, handler } = await openDb();
+  if (db) return insertD1(db, record, handler);
 
   const store = await readStore();
   store.items.unshift(record);
@@ -307,8 +457,8 @@ export async function addEnquiry(
 }
 
 export async function updateEnquiry(id: string, patch: EnquiryUpdateInput) {
-  const db = await getD1();
-  if (db) return updateD1(db, id, patch);
+  const { db, handler } = await openDb();
+  if (db) return updateD1(db, id, patch, handler);
 
   const store = await readStore();
   const index = store.items.findIndex((item) => item.id === id);
@@ -329,7 +479,7 @@ export async function updateEnquiry(id: string, patch: EnquiryUpdateInput) {
 }
 
 export async function deleteEnquiry(id: string) {
-  const db = await getD1();
+  const { db } = await openDb();
   if (db) return deleteFromD1(db, id);
 
   const store = await readStore();
@@ -340,18 +490,17 @@ export async function deleteEnquiry(id: string) {
   return true;
 }
 
-export async function countEnquiries(status?: EnquiryStatus) {
-  const db = await getD1();
-  if (db) return countFromD1(db, status);
+export async function countEnquiries(options?: EnquiryListOptions) {
+  const { db, handler } = await openDb();
+  if (db) return countFromD1(db, options, handler);
 
   const store = await readStore();
-  if (!status) return store.items.length;
-  return store.items.filter((item) => item.status === status).length;
+  return store.items.filter((item) => matchesEnquiry(item, options)).length;
 }
 
-export async function countEnquiriesByStatus() {
-  const db = await getD1();
-  if (db) return countByStatusFromD1(db);
+export async function countEnquiriesByStatus(handlerUsername?: string) {
+  const { db, handler } = await openDb();
+  if (db) return countByStatusFromD1(db, handlerUsername, handler);
 
   const store = await readStore();
   const counts: Record<EnquiryStatus, number> = {
@@ -361,6 +510,7 @@ export async function countEnquiriesByStatus() {
     closed: 0,
   };
   for (const item of store.items) {
+    if (!matchesEnquiry(item, { handlerUsername })) continue;
     counts[item.status] += 1;
   }
   return counts;

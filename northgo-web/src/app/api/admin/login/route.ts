@@ -7,6 +7,7 @@ import {
   isAdminAuthConfigured,
   verifyAdminCredentials,
 } from "@/lib/admin-auth";
+import { defaultAdminRole } from "@/lib/admin-users";
 
 const schema = z.object({
   username: z.string().min(1).max(120),
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
 
   const token = createAdminSessionToken(verified.username, {
     id: verified.user?.id,
-    role: verified.user?.role || "owner",
+    role: verified.user?.role || defaultAdminRole(verified.username),
   });
   const response = NextResponse.json({
     ok: true,
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
           displayName: verified.user.displayName,
           role: verified.user.role,
         }
-      : { username: verified.username, role: "owner" },
+      : { username: verified.username, role: defaultAdminRole(verified.username) },
   });
   response.cookies.set(ADMIN_COOKIE, token, adminCookieOptions());
   return response;

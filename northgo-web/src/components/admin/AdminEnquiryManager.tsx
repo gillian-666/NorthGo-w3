@@ -80,13 +80,42 @@ function compareValues(a: EnquiryRecord, b: EnquiryRecord, key: SortKey) {
   return left.localeCompare(right, "zh-Hant", { sensitivity: "base" });
 }
 
+type EnquiryAccess = {
+  canDelete: boolean;
+  canEditDetails: boolean;
+  canAssign: boolean;
+  limitStatus: boolean;
+  showHandler: boolean;
+};
+
 type Props = {
   initialItems: EnquiryRecord[];
   counts: Record<EnquiryStatus, number>;
   notifyEmail?: string;
+  access?: EnquiryAccess;
 };
 
-export function AdminEnquiryManager({ initialItems, notifyEmail }: Props) {
+const FULL_ACCESS: EnquiryAccess = {
+  canDelete: true,
+  canEditDetails: true,
+  canAssign: true,
+  limitStatus: false,
+  showHandler: true,
+};
+
+function statusChoices(current: EnquiryStatus | undefined, limitStatus: boolean) {
+  const all = Object.keys(STATUS_LABELS) as EnquiryStatus[];
+  if (!limitStatus) return all;
+  if (!current) return ["new", "in_progress"] as EnquiryStatus[];
+  if (current === "in_progress") return ["in_progress"] as EnquiryStatus[];
+  return [current, "in_progress"] as EnquiryStatus[];
+}
+
+export function AdminEnquiryManager({
+  initialItems,
+  notifyEmail,
+  access = FULL_ACCESS,
+}: Props) {
   const router = useRouter();
   const [items, setItems] = useState(initialItems);
   const [filter, setFilter] = useState<EnquiryStatus | "all">("all");
@@ -377,7 +406,7 @@ export function AdminEnquiryManager({ initialItems, notifyEmail }: Props) {
             <label className="text-sm text-[color:var(--muted-ink)]">
               狀態
               <select name="status" defaultValue="new" className={fieldClass}>
-                {(Object.keys(STATUS_LABELS) as EnquiryStatus[]).map((status) => (
+                {statusChoices(undefined, access.limitStatus).map((status) => (
                   <option key={status} value={status}>
                     {STATUS_LABELS[status]}
                   </option>
@@ -449,6 +478,11 @@ export function AdminEnquiryManager({ initialItems, notifyEmail }: Props) {
                       </td>
                       <td className="px-4 py-3.5 font-medium text-[color:var(--navy)]">
                         {item.name}
+                        {access.showHandler ? (
+                          <p className="mt-1 text-xs font-normal text-[color:var(--muted-ink)]">
+                            負責人 {item.handlerUsername || "未指定"}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3.5 text-[color:var(--text-ink)]/85">
                         {item.company}
@@ -480,14 +514,16 @@ export function AdminEnquiryManager({ initialItems, notifyEmail }: Props) {
                           >
                             {editing ? "收合" : "編輯"}
                           </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => removeEnquiry(item.id)}
-                            className="rounded-full border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 transition hover:bg-red-100 disabled:opacity-50"
-                          >
-                            刪除
-                          </button>
+                          {access.canDelete ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => removeEnquiry(item.id)}
+                              className="rounded-full border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+                            >
+                              刪除
+                            </button>
+                          ) : null}
                         </div>
                       </td>
                     </tr>
@@ -511,17 +547,23 @@ export function AdminEnquiryManager({ initialItems, notifyEmail }: Props) {
                     const data = Object.fromEntries(
                       new FormData(e.currentTarget).entries(),
                     );
-                    patchEnquiry(item.id, {
-                      name: String(data.name || ""),
-                      company: String(data.company || ""),
-                      email: String(data.email || ""),
-                      phone: String(data.phone || ""),
-                      service: String(data.service || ""),
-                      tradeLane: String(data.tradeLane || ""),
-                      message: String(data.message || ""),
+                    const body: Record<string, unknown> = {
                       notes: String(data.notes || ""),
                       status: String(data.status || item.status),
-                    });
+                    };
+                    if (access.canEditDetails) {
+                      body.name = String(data.name || "");
+                      body.company = String(data.company || "");
+                      body.email = String(data.email || "");
+                      body.phone = String(data.phone || "");
+                      body.service = String(data.service || "");
+                      body.tradeLane = String(data.tradeLane || "");
+                      body.message = String(data.message || "");
+                    }
+                    if (access.canAssign) {
+                      body.handlerUsername = String(data.handlerUsername || "");
+                    }
+                    patchEnquiry(item.id, body);
                   }}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
@@ -532,7 +574,18 @@ export function AdminEnquiryManager({ initialItems, notifyEmail }: Props) {
                       更新於 {formatDateTime(item.updatedAt)}
                     </p>
                   </div>
-                  <EnquiryFields item={item} />
+                  <EnquiryFields item={item} locked={!access.canEditDetails} />
+                  {access.canAssign ? (
+                    <label className="text-sm text-[color:var(--muted-ink)] sm:col-span-2">
+                      負責人帳號
+                      <input
+                        name="handlerUsername"
+                        defaultValue={item.handlerUsername || ""}
+                        className={fieldClass}
+                        placeholder="留白表示未指定。客服只能看到自己負責的詢問。"
+                      />
+                    </label>
+                  ) : null}
                   <label className="text-sm text-[color:var(--muted-ink)]">
                     狀態
                     <select
@@ -540,7 +593,7 @@ export function AdminEnquiryManager({ initialItems, notifyEmail }: Props) {
                       defaultValue={item.status}
                       className={fieldClass}
                     >
-                      {(Object.keys(STATUS_LABELS) as EnquiryStatus[]).map(
+                      {statusChoices(item.status, access.limitStatus).map(
                         (status) => (
                           <option key={status} value={status}>
                             {STATUS_LABELS[status]}
@@ -595,7 +648,35 @@ export function AdminEnquiryManager({ initialItems, notifyEmail }: Props) {
   );
 }
 
-function EnquiryFields({ item }: { item?: EnquiryRecord }) {
+function EnquiryFields({
+  item,
+  locked = false,
+}: {
+  item?: EnquiryRecord;
+  locked?: boolean;
+}) {
+  if (locked && item) {
+    return (
+      <div className="grid gap-2 text-sm text-[color:var(--text-ink)] sm:col-span-2 sm:grid-cols-2">
+        <p>姓名：{item.name}</p>
+        <p>公司：{item.company}</p>
+        <p>Email：{item.email}</p>
+        <p>電話：{item.phone || "—"}</p>
+        <p className="sm:col-span-2">詢問內容：{item.message}</p>
+        <label className="text-sm text-[color:var(--muted-ink)] sm:col-span-2">
+          內部備註
+          <textarea
+            name="notes"
+            rows={3}
+            defaultValue={item.notes || ""}
+            className={fieldClass}
+            placeholder="跟進進度、回覆摘要…"
+          />
+        </label>
+      </div>
+    );
+  }
+
   return (
     <>
       <label className="text-sm text-[color:var(--muted-ink)]">

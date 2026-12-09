@@ -10,24 +10,27 @@ import type {
   AvatarKey,
 } from "@/lib/admin-users";
 
-const adminRoleList: AdminRole[] = ["owner", "admin", "editor"];
+const adminRoleList: AdminRole[] = ["owner", "admin", "editor", "sales"];
 
 const ROLE_LABELS: Record<AdminRole, string> = {
   owner: "擁有者",
   admin: "管理員",
-  editor: "編輯者",
+  editor: "客服",
+  sales: "業務",
 };
 
 const ROLE_HINT: Record<AdminRole, string> = {
   owner: "可管理所有帳號，包含其他擁有者",
-  admin: "可新增與管理管理員、編輯者",
-  editor: "可登入處理內容與詢問，不能管理帳號",
+  admin: "可新增與管理管理員、客服、業務",
+  editor: "可更新自己的名稱、Email、頭像與密碼，不得修改其他成員，也不得新增管理者",
+  sales: "可更新自己的名稱、Email、頭像與密碼，不得修改其他成員，也不得新增管理者",
 };
 
 const ROLE_COVER: Record<AdminRole, string> = {
   owner: "/brand/globe-marble.jpg",
   admin: "/brand/globe-light-ocean.jpg",
   editor: "/brand/globe-night.jpg",
+  sales: "/brand/globe-sphere.png",
 };
 
 const STATUS_LABELS: Record<AdminUserStatus, string> = {
@@ -36,14 +39,17 @@ const STATUS_LABELS: Record<AdminUserStatus, string> = {
 };
 
 const ROLE_BADGE: Record<AdminRole, string> = {
-  owner: "bg-cyan/20 text-[color:var(--navy)] ring-cyan/40",
-  admin: "bg-sky-50 text-sky-800 ring-sky-200",
-  editor: "bg-slate-100 text-slate-600 ring-slate-200",
+  owner: "bg-cyan/20 text-[color:var(--navy)]",
+  admin: "bg-violet-100 text-violet-700",
+  editor: "bg-orange-100 text-orange-700",
+  sales: "bg-teal-50 text-teal-700",
 };
 
-const STATUS_BADGE: Record<AdminUserStatus, string> = {
-  active: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  disabled: "bg-rose-50 text-rose-700 ring-rose-200",
+const EDIT_BUTTON: Record<AdminRole, string> = {
+  owner: "bg-[#8f9d4b] hover:brightness-95",
+  admin: "bg-[#8f9d4b] hover:brightness-95",
+  editor: "bg-[#e08a3c] hover:brightness-95",
+  sales: "bg-[#8f9d4b] hover:brightness-95",
 };
 
 const AVATARS: Record<AvatarKey, { label: string; image: string }> = {
@@ -57,6 +63,11 @@ const AVATARS: Record<AvatarKey, { label: string; image: string }> = {
 
 const fieldClass =
   "mt-1.5 w-full rounded-lg border border-[color:var(--navy)]/12 bg-white px-3 py-2 text-sm text-[color:var(--text-ink)] outline-none transition focus:border-[color:var(--navy-mid)]";
+
+const pillField =
+  "mt-1.5 w-full rounded-full border border-[color:var(--navy)]/12 bg-white px-4 py-2 text-sm text-[color:var(--text-ink)] outline-none transition focus:border-[color:var(--navy-mid)]";
+
+const PAGE_SIZES = [10, 20, 50] as const;
 
 const btnSecondary =
   "rounded-full border border-[color:var(--navy)]/12 bg-white px-4 py-2 text-sm font-medium text-[color:var(--navy)]/80 transition hover:border-[color:var(--navy)]/30 hover:text-[color:var(--navy)] disabled:opacity-50";
@@ -73,6 +84,7 @@ type Actor = {
 type Props = {
   initialItems: AdminUserPublic[];
   actor: Actor;
+  selfOnly?: boolean;
 };
 
 type Draft = {
@@ -97,9 +109,12 @@ function formatDateTime(value?: string) {
   const yyyy = date.getFullYear();
   const mm = String(date.getMonth() + 1).padStart(2, "0");
   const dd = String(date.getDate()).padStart(2, "0");
-  const hh = String(date.getHours()).padStart(2, "0");
+  const hours = date.getHours();
+  const period = hours < 12 ? "上午" : "下午";
+  const hh = String(hours % 12 || 12).padStart(2, "0");
   const mi = String(date.getMinutes()).padStart(2, "0");
-  return `${yyyy}/${mm}/${dd} ${hh}:${mi}`;
+  const ss = String(date.getSeconds()).padStart(2, "0");
+  return `${yyyy}/${mm}/${dd} ${period}${hh}:${mi}:${ss}`;
 }
 
 function initials(name: string) {
@@ -133,7 +148,20 @@ function draftFromUser(user: AdminUserPublic): Draft {
   };
 }
 
+function isPersonalRole(role: AdminRole | undefined) {
+  return role === "editor" || role === "sales";
+}
+
 function canEditUser(actor: Actor, user: AdminUserPublic) {
+  if (actor.role === "owner") return true;
+  if (actor.role === "admin") return user.role !== "owner";
+  if (isPersonalRole(actor.role)) {
+    return actor.id === user.id || actor.username === user.username;
+  }
+  return false;
+}
+
+function canManageAccount(actor: Actor, user: AdminUserPublic) {
   if (actor.role === "owner") return true;
   if (actor.role === "admin") return user.role !== "owner";
   return false;
@@ -143,10 +171,12 @@ function Portrait({
   avatarKey,
   name,
   className,
+  plain = false,
 }: {
   avatarKey: AvatarKey;
   name: string;
   className?: string;
+  plain?: boolean;
 }) {
   return (
     <span
@@ -159,15 +189,40 @@ function Portrait({
         className="object-cover"
         sizes="96px"
       />
-      <span className="absolute inset-0 bg-[color:var(--navy)]/35" />
-      <span className="relative m-auto text-sm font-bold text-white">
-        {initials(name)}
-      </span>
+      {plain ? null : (
+        <>
+          <span className="absolute inset-0 bg-[color:var(--navy)]/35" />
+          <span className="relative m-auto text-sm font-bold text-white">
+            {initials(name)}
+          </span>
+        </>
+      )}
     </span>
   );
 }
 
-export function AdminUserManager({ initialItems, actor }: Props) {
+function RoleMark({ role }: { role: AdminRole }) {
+  if (role === "admin" || role === "owner") {
+    return (
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M8 1.4 9.7 5l3.9.4-2.9 2.6.8 3.8L8 10.1 4.5 11.8l.8-3.8L2.4 5.4 6.3 5 8 1.4Z"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M8 8.2a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2ZM3.2 13.2c.5-2.2 2.4-3.4 4.8-3.4s4.3 1.2 4.8 3.4c.1.4-.2.8-.6.8H3.8c-.4 0-.7-.4-.6-.8Z"
+      />
+    </svg>
+  );
+}
+
+export function AdminUserManager({ initialItems, actor, selfOnly = false }: Props) {
   const router = useRouter();
   const [items, setItems] = useState(initialItems);
   const [query, setQuery] = useState("");
@@ -175,6 +230,10 @@ export function AdminUserManager({ initialItems, actor }: Props) {
   const [statusFilter, setStatusFilter] = useState<AdminUserStatus | "all">(
     "all",
   );
+  const [pageSize, setPageSize] = useState<(typeof PAGE_SIZES)[number]>(20);
+  const [page, setPage] = useState(1);
+  const [showSettings, setShowSettings] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft());
   const [showPassword, setShowPassword] = useState(false);
@@ -209,6 +268,7 @@ export function AdminUserManager({ initialItems, actor }: Props) {
         (user) => user.role === "owner" || user.role === "admin",
       ).length,
       editors: items.filter((user) => user.role === "editor").length,
+      sales: items.filter((user) => user.role === "sales").length,
     };
   }, [items]);
 
@@ -225,11 +285,35 @@ export function AdminUserManager({ initialItems, actor }: Props) {
     });
   }, [items, query, roleFilter, statusFilter]);
 
-  const assignableRoles = (actor.role === "owner"
-    ? adminRoleList
-    : adminRoleList.filter((role) => role !== "owner")) as AdminRole[];
+  useEffect(() => {
+    setPage(1);
+  }, [query, roleFilter, statusFilter, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageItems = filtered.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
+
+  function reload() {
+    setReloading(true);
+    setError(null);
+    router.refresh();
+    window.setTimeout(() => setReloading(false), 400);
+  }
+
+  const assignableRoles = (
+    actor.role === "owner"
+      ? adminRoleList
+      : actor.role === "admin"
+        ? adminRoleList.filter((role) => role !== "owner")
+        : []
+  ) as AdminRole[];
+  const canManage = actor.role === "owner" || actor.role === "admin";
 
   function openCreate() {
+    if (!canManage) return;
     setError(null);
     setShowPassword(false);
     setDraft(emptyDraft(actor.role === "owner" ? "editor" : "editor"));
@@ -292,10 +376,11 @@ export function AdminUserManager({ initialItems, actor }: Props) {
         body: JSON.stringify({
           displayName: draft.displayName,
           email: draft.email,
-          role: draft.role,
-          status: draft.status,
           avatarKey: draft.avatarKey,
           password: draft.password,
+          ...(isPersonalRole(actor.role)
+            ? {}
+            : { role: draft.role, status: draft.status }),
         }),
       });
       const json = (await res.json().catch(() => ({}))) as {
@@ -309,36 +394,6 @@ export function AdminUserManager({ initialItems, actor }: Props) {
       setDialog(null);
       setNotice(`已更新 ${json.item.displayName}。`);
       router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "更新失敗");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function toggleStatus(user: AdminUserPublic) {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = user.status === "active" ? "disabled" : "active";
-      const res = await fetch(`/api/admin/users/${user.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: next }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        item?: AdminUserPublic;
-        error?: string;
-      };
-      if (!res.ok || !json.item) throw new Error(json.error || "更新失敗");
-      setItems((prev) =>
-        prev.map((item) => (item.id === user.id ? json.item! : item)),
-      );
-      setNotice(
-        next === "active"
-          ? `${json.item.displayName} 已重新啟用。`
-          : `${json.item.displayName} 已停用，無法再登入。`,
-      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "更新失敗");
     } finally {
@@ -371,6 +426,57 @@ export function AdminUserManager({ initialItems, actor }: Props) {
 
   return (
     <div className="space-y-6">
+      {selfOnly && items[0] ? (
+        <section className="rounded-2xl border border-[color:var(--navy)]/8 bg-white p-6 shadow-[0_10px_30px_rgba(6,36,69,0.05)]">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <Portrait
+                avatarKey={items[0].avatarKey}
+                name={items[0].displayName || items[0].username}
+                className="h-16 w-16"
+              />
+              <div>
+                <p className="font-display text-xl font-semibold text-[color:var(--navy)]">
+                  {items[0].displayName}
+                </p>
+                <p className="text-sm text-[color:var(--muted-ink)]">@{items[0].username}</p>
+              </div>
+            </div>
+            <button type="button" onClick={() => openEdit(items[0])} className={btnPrimary}>
+              編輯我的資料
+            </button>
+          </div>
+          <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-[color:var(--muted-ink)]">角色</dt>
+              <dd className="mt-1 font-medium text-[color:var(--navy)]">{ROLE_LABELS[items[0].role]}</dd>
+            </div>
+            <div>
+              <dt className="text-[color:var(--muted-ink)]">狀態</dt>
+              <dd className="mt-1 font-medium text-[color:var(--navy)]">{STATUS_LABELS[items[0].status]}</dd>
+            </div>
+            <div>
+              <dt className="text-[color:var(--muted-ink)]">Email</dt>
+              <dd className="mt-1 font-medium text-[color:var(--navy)]">{items[0].email || "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-[color:var(--muted-ink)]">最近登入</dt>
+              <dd className="mt-1 font-medium text-[color:var(--navy)]">{formatDateTime(items[0].lastLoginAt)}</dd>
+            </div>
+          </dl>
+          {notice ? (
+            <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+              {notice}
+            </p>
+          ) : null}
+          {error && !dialog ? (
+            <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              {error}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+      {!selfOnly ? (
       <section className="relative overflow-hidden rounded-3xl border border-[color:var(--navy)]/10 bg-[color:var(--navy)] shadow-[0_18px_40px_rgba(6,36,69,0.18)]">
         <Image
           src="/brand/freight-logistics-hero.jpg"
@@ -381,113 +487,166 @@ export function AdminUserManager({ initialItems, actor }: Props) {
           sizes="(max-width: 1180px) 100vw, 1180px"
         />
         <div className="absolute inset-0 bg-[linear-gradient(120deg,rgba(4,24,47,0.94)_0%,rgba(6,36,69,0.82)_55%,rgba(10,58,102,0.62)_100%)]" />
-        <div className="relative grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.3fr_0.9fr] lg:items-end">
-          <div>
-            <p className="text-xs font-semibold tracking-[0.2em] text-cyan uppercase">
-              Team access
-            </p>
-            <h2 className="mt-2 font-display text-2xl font-bold text-white sm:text-3xl">
-              多人一起管理後台
-            </h2>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/75">
-              每位成員用自己的帳號登入。擁有者與管理員可以新增、調整或停用帳號；編輯者可以處理網站內容與客戶詢問。
-            </p>
-            <div className="mt-5 grid gap-2 sm:grid-cols-3">
-              {adminRoleList.map((role) => (
+        <div className="relative p-4 sm:p-5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold tracking-[0.18em] text-cyan uppercase">
+                Team access
+              </p>
+              <h2 className="mt-1 font-display text-xl font-bold text-white">
+                多人一起管理後台
+              </h2>
+              <p className="mt-1 max-w-2xl text-xs leading-5 text-white/75">
+                每位成員用自己的帳號登入。擁有者與管理員可以新增、調整或停用帳號；客服可以處理網站內容與客戶詢問。
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:shrink-0">
+              {[
+                { label: "成員", value: counts.total },
+                { label: "啟用中", value: counts.active },
+                { label: "管理者", value: counts.managers },
+                { label: "客服", value: counts.editors },
+                { label: "業務", value: counts.sales },
+              ].map((stat) => (
                 <div
-                  key={role}
-                  className="flex items-center gap-2 rounded-2xl border border-white/15 bg-white/10 p-2 pr-3 backdrop-blur-sm"
+                  key={stat.label}
+                  className="rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 backdrop-blur-sm"
                 >
-                  <span className="relative h-10 w-10 overflow-hidden rounded-xl">
-                    <Image
-                      src={ROLE_COVER[role]}
-                      alt=""
-                      fill
-                      className="object-cover"
-                      sizes="40px"
-                    />
-                  </span>
-                  <span>
-                    <span className="block text-sm font-semibold text-white">
-                      {ROLE_LABELS[role]}
-                    </span>
-                    <span className="block text-[11px] leading-snug text-white/65">
-                      {ROLE_HINT[role]}
-                    </span>
-                  </span>
+                  <p className="text-[10px] text-white/65">{stat.label}</p>
+                  <p className="font-display text-lg font-bold leading-tight text-white">
+                    {stat.value}
+                  </p>
                 </div>
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            {[
-              { label: "成員", value: counts.total },
-              { label: "啟用中", value: counts.active },
-              { label: "管理者", value: counts.managers },
-              { label: "編輯者", value: counts.editors },
-            ].map((stat) => (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {adminRoleList.map((role) => (
               <div
-                key={stat.label}
-                className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm"
+                key={role}
+                className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-2 py-1.5 backdrop-blur-sm"
               >
-                <p className="text-[11px] tracking-wide text-white/65 uppercase">
-                  {stat.label}
-                </p>
-                <p className="mt-1 font-display text-2xl font-bold text-white">
-                  {stat.value}
-                </p>
+                <span className="relative h-8 w-8 shrink-0 overflow-hidden rounded-lg">
+                  <Image
+                    src={ROLE_COVER[role]}
+                    alt=""
+                    fill
+                    className="object-cover"
+                    sizes="32px"
+                  />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-white">
+                    {ROLE_LABELS[role]}
+                  </span>
+                  <span className="line-clamp-1 block text-[11px] leading-4 text-white/65">
+                    {ROLE_HINT[role]}
+                  </span>
+                </span>
               </div>
             ))}
           </div>
         </div>
       </section>
+      ) : null}
 
+      {!selfOnly ? (
+      <div className="space-y-3">
+        <p className="flex items-center gap-2 px-1 text-sm font-semibold text-[color:var(--navy)]">
+          <span
+            aria-hidden
+            className="inline-block h-4 w-4 rounded-[4px] border border-[color:var(--navy)]/30 bg-white"
+          />
+          使用者
+        </p>
       <section className="rounded-2xl border border-[color:var(--navy)]/8 bg-white p-4 shadow-[0_10px_30px_rgba(6,36,69,0.05)] sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="grid flex-1 gap-3 sm:grid-cols-3">
-            <label className="block text-xs font-semibold tracking-wide text-[color:var(--muted-ink)] uppercase">
+            <label className="block text-xs font-semibold tracking-wide text-[color:var(--muted-ink)]">
               搜尋
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="姓名、帳號、Email"
-                className={`${fieldClass} mt-1`}
+                placeholder="帳號、顯示名稱、角色"
+                className={pillField}
               />
             </label>
-            <label className="block text-xs font-semibold tracking-wide text-[color:var(--muted-ink)] uppercase">
+            <label className="block text-xs font-semibold tracking-wide text-[color:var(--muted-ink)]">
               角色
               <select
                 value={roleFilter}
                 onChange={(event) =>
                   setRoleFilter(event.target.value as AdminRole | "all")
                 }
-                className={`${fieldClass} mt-1`}
+                className={pillField}
               >
                 <option value="all">全部</option>
                 <option value="owner">擁有者</option>
                 <option value="admin">管理員</option>
-                <option value="editor">編輯者</option>
+                <option value="editor">客服</option>
+                <option value="sales">業務</option>
               </select>
             </label>
-            <label className="block text-xs font-semibold tracking-wide text-[color:var(--muted-ink)] uppercase">
-              狀態
+            <label className="block text-xs font-semibold tracking-wide text-[color:var(--muted-ink)]">
+              每頁
               <select
-                value={statusFilter}
+                value={pageSize}
                 onChange={(event) =>
-                  setStatusFilter(event.target.value as AdminUserStatus | "all")
+                  setPageSize(Number(event.target.value) as (typeof PAGE_SIZES)[number])
                 }
-                className={`${fieldClass} mt-1`}
+                className={pillField}
               >
-                <option value="all">全部</option>
-                <option value="active">啟用</option>
-                <option value="disabled">停用</option>
+                {PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
-          <button type="button" onClick={openCreate} className={btnPrimary}>
-            新增成員
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowSettings((open) => !open)}
+              className={btnSecondary}
+            >
+              設定
+            </button>
+            <button
+              type="button"
+              onClick={reload}
+              disabled={reloading}
+              className={btnSecondary}
+            >
+              {reloading ? "載入中…" : "重新載入"}
+            </button>
+            {canManage ? (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="rounded-full bg-cyan px-4 py-2 text-sm font-bold text-[color:var(--navy-deep)] transition hover:brightness-110"
+              >
+                新增使用者
+              </button>
+            ) : null}
+          </div>
         </div>
+        {showSettings ? (
+          <label className="mt-4 block max-w-xs text-xs font-semibold tracking-wide text-[color:var(--muted-ink)]">
+            狀態
+            <select
+              value={statusFilter}
+              onChange={(event) =>
+                setStatusFilter(event.target.value as AdminUserStatus | "all")
+              }
+              className={pillField}
+            >
+              <option value="all">全部</option>
+              <option value="active">啟用</option>
+              <option value="disabled">停用</option>
+            </select>
+          </label>
+        ) : null}
         <p className="mt-3 text-xs text-[color:var(--muted-ink)]">
           顯示 {filtered.length} / {items.length} 位成員
         </p>
@@ -502,131 +661,166 @@ export function AdminUserManager({ initialItems, actor }: Props) {
           </p>
         ) : null}
       </section>
+      </div>
+      ) : null}
 
-      {filtered.length === 0 ? (
-        <section className="relative overflow-hidden rounded-3xl border border-[color:var(--navy)]/8 bg-white shadow-[0_10px_30px_rgba(6,36,69,0.05)]">
-          <div className="relative h-48 w-full">
-            <Image
-              src="/brand/globe-light-ocean-v2.jpg"
-              alt=""
-              fill
-              className="object-cover"
-              sizes="(max-width: 1180px) 100vw, 1180px"
-            />
-            <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(255,255,255,0.05)_0%,rgba(255,255,255,0.94)_100%)]" />
-          </div>
-          <div className="relative -mt-12 px-6 pb-8 text-center">
-            <p className="font-display text-xl font-semibold text-[color:var(--navy)]">
-              尚無符合條件的帳號
-            </p>
-            <p className="mx-auto mt-2 max-w-md text-sm text-[color:var(--muted-ink)]">
-              調整篩選，或新增一位協作夥伴一起管理後台。
-            </p>
-            <button type="button" onClick={openCreate} className={`${btnPrimary} mt-4`}>
-              新增成員
-            </button>
-          </div>
-        </section>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((user) => {
-            const isSelf = actor.id === user.id || actor.username === user.username;
-            const editable = canEditUser(actor, user);
-            return (
-              <article
-                key={user.id}
-                className="overflow-hidden rounded-2xl border border-[color:var(--navy)]/8 bg-white shadow-[0_10px_30px_rgba(6,36,69,0.05)]"
-              >
-                <div className="relative h-28">
-                  <Image
-                    src={ROLE_COVER[user.role]}
-                    alt=""
-                    fill
-                    className="object-cover"
-                    sizes="420px"
-                  />
-                  <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(4,24,47,0.05)_0%,rgba(4,24,47,0.72)_100%)]" />
-                  <div className="absolute inset-x-4 bottom-3 flex items-center gap-3">
-                    <Portrait
-                      avatarKey={user.avatarKey}
-                      name={user.displayName || user.username}
-                      className="h-14 w-14"
-                    />
-                    <div className="min-w-0">
-                      <p className="truncate font-display text-base font-semibold text-white">
-                        {user.displayName}
-                      </p>
-                      <p className="truncate text-xs text-white/75">@{user.username}</p>
-                    </div>
-                  </div>
-                </div>
-                <div className="space-y-3 p-4">
-                  <div className="flex flex-wrap gap-2">
-                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${ROLE_BADGE[user.role]}`}>
-                      {ROLE_LABELS[user.role]}
-                    </span>
-                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${STATUS_BADGE[user.status]}`}>
-                      {STATUS_LABELS[user.status]}
-                    </span>
-                    {isSelf ? (
-                      <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[color:var(--navy)] ring-1 ring-[color:var(--navy)]/20">
-                        目前登入
-                      </span>
-                    ) : null}
-                  </div>
-                  <dl className="space-y-1.5 text-sm">
-                    <div className="flex justify-between gap-3">
-                      <dt className="text-[color:var(--muted-ink)]">Email</dt>
-                      <dd className="truncate text-right text-[color:var(--navy)]">
-                        {user.email || "—"}
-                      </dd>
-                    </div>
-                    <div className="flex justify-between gap-3">
-                      <dt className="text-[color:var(--muted-ink)]">最近登入</dt>
-                      <dd className="text-right text-[color:var(--navy)]">
-                        {formatDateTime(user.lastLoginAt)}
-                      </dd>
-                    </div>
-                  </dl>
-                  <p className="text-xs leading-relaxed text-[color:var(--muted-ink)]">
-                    {ROLE_HINT[user.role]}
-                  </p>
-                  {editable ? (
-                    <div className="flex flex-wrap gap-2 border-t border-[color:var(--navy)]/8 pt-3">
-                      <button type="button" onClick={() => openEdit(user)} className={btnSecondary}>
-                        編輯
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void toggleStatus(user)}
-                        className={btnSecondary}
-                      >
-                        {user.status === "active" ? "停用" : "啟用"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isSelf}
-                        onClick={() => {
-                          setError(null);
-                          setDialog({ kind: "delete", user });
-                        }}
-                        className="rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-700 transition hover:border-rose-300 disabled:opacity-50"
-                      >
-                        刪除
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="border-t border-[color:var(--navy)]/8 pt-3 text-xs text-[color:var(--muted-ink)]">
-                      只有擁有者可以調整這位帳號。
+      {!selfOnly ? (
+      <div className="space-y-3">
+      <section className="overflow-hidden rounded-2xl border border-[color:var(--navy)]/8 bg-white shadow-[0_10px_30px_rgba(6,36,69,0.05)]">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-[color:var(--navy)]/8 text-sm font-medium text-[color:var(--muted-ink)]">
+                <th scope="col" className="px-4 py-3 font-medium">帳號</th>
+                <th scope="col" className="px-4 py-3 font-medium">顯示名稱</th>
+                <th scope="col" className="px-4 py-3 font-medium">角色</th>
+                <th scope="col" className="px-4 py-3 font-medium">最後登入</th>
+                <th scope="col" className="px-4 py-3 text-right font-medium">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-14 text-center">
+                    <p className="font-display text-lg font-semibold text-[color:var(--navy)]">
+                      尚無符合條件的帳號
                     </p>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+                    <p className="mx-auto mt-2 max-w-md text-sm text-[color:var(--muted-ink)]">
+                      調整篩選，或新增一位協作夥伴一起管理後台。
+                    </p>
+                    {canManage ? (
+                      <button
+                        type="button"
+                        onClick={openCreate}
+                        className="mt-4 rounded-full bg-cyan px-4 py-2 text-sm font-bold text-[color:var(--navy-deep)] transition hover:brightness-110"
+                      >
+                        新增使用者
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+              ) : (
+                pageItems.map((user) => {
+                  const isSelf = actor.id === user.id || actor.username === user.username;
+                  const editable = canEditUser(actor, user);
+                  const manageable = canManageAccount(actor, user);
+                  return (
+                    <tr
+                      key={user.id}
+                      className="border-b border-[color:var(--navy)]/6 last:border-b-0"
+                    >
+                      <th scope="row" className="px-4 py-3.5 font-normal">
+                        <span className="flex items-center gap-3">
+                          <Portrait
+                            avatarKey={user.avatarKey}
+                            name={user.displayName || user.username}
+                            className="h-9 w-9 ring-0"
+                            plain
+                          />
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="truncate font-medium text-[color:var(--navy)]">
+                              @{user.username}
+                            </span>
+                            {isSelf ? (
+                              <span className="shrink-0 rounded-full bg-cyan/25 px-1.5 py-0.5 text-[11px] font-semibold text-teal-700">
+                                你
+                              </span>
+                            ) : null}
+                          </span>
+                        </span>
+                      </th>
+                      <td className="px-4 py-3.5 text-[color:var(--navy)]">
+                        {user.displayName}
+                        {user.status === "disabled" ? (
+                          <span className="ml-2 text-xs text-[color:var(--muted-ink)]">停用</span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${ROLE_BADGE[user.role]}`}>
+                          <RoleMark role={user.role} />
+                          {ROLE_LABELS[user.role]}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-[color:var(--muted-ink)]">
+                        {formatDateTime(user.lastLoginAt)}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        {editable || manageable ? (
+                          <div className="flex justify-end gap-2">
+                            {editable ? (
+                              <button
+                                type="button"
+                                aria-label={`編輯 ${user.displayName}`}
+                                onClick={() => openEdit(user)}
+                                className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-white transition ${EDIT_BUTTON[user.role]}`}
+                              >
+                                <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+                                  <path
+                                    fill="currentColor"
+                                    d="M11.2 1.8a1.6 1.6 0 0 1 2.3 2.2L6.2 11.3 3 12.2l.9-3.2 7.3-7.2Zm1.1 1.1-.6.6 1 1 .6-.6a.6.6 0 0 0-.9-.9ZM5.4 10.2l5.2-5.2 1 1-5.2 5.2-1.4.4.4-1.4Z"
+                                  />
+                                </svg>
+                              </button>
+                            ) : null}
+                            {manageable ? (
+                              <button
+                                type="button"
+                                aria-label={`刪除 ${user.displayName}`}
+                                disabled={isSelf || busy}
+                                onClick={() => {
+                                  setError(null);
+                                  setDialog({ kind: "delete", user });
+                                }}
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#e7a3ab] text-white transition hover:brightness-95 disabled:opacity-40"
+                              >
+                                <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+                                  <path
+                                    fill="currentColor"
+                                    d="M6.2 2.2h3.6l.4.8H13v1.4H3V3h2.8l.4-.8ZM4.2 5.2h7.6l-.5 8.1a1 1 0 0 1-1 .9H5.7a1 1 0 0 1-1-.9l-.5-8.1Z"
+                                  />
+                                </svg>
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <p className="text-right text-xs text-[color:var(--muted-ink)]">
+                            只有擁有者可以調整
+                          </p>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
-      )}
+      </section>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-sm text-[color:var(--muted-ink)]">
+        <p>
+          共 {filtered.length} 筆，第 {currentPage}/{totalPages} 頁
+        </p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className={btnSecondary}
+            disabled={currentPage <= 1}
+            onClick={() => setPage((value) => Math.max(1, value - 1))}
+          >
+            上一頁
+          </button>
+          <button
+            type="button"
+            className={btnSecondary}
+            disabled={currentPage >= totalPages}
+            onClick={() => setPage((value) => Math.min(totalPages, value + 1))}
+          >
+            下一頁
+          </button>
+        </div>
+      </div>
+      </div>
+      ) : null}
 
       {dialog?.kind === "create" || editing ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-[color:var(--navy-deep)]/55 p-4 sm:items-center">
@@ -653,12 +847,14 @@ export function AdminUserManager({ initialItems, actor }: Props) {
                 {editing ? "Update" : "Create"}
               </p>
               <h3 id="user-dialog-title" className="mt-1 font-display text-2xl font-bold text-[color:var(--navy)]">
-                {editing ? "編輯成員" : "新增成員"}
+                {isPersonalRole(actor.role) && editing ? "編輯我的資料" : editing ? "編輯成員" : "新增成員"}
               </h3>
               <p className="mt-2 text-sm text-[color:var(--muted-ink)]">
-                {editing
-                  ? "更新顯示資料、角色或密碼。留空密碼表示維持原密碼。"
-                  : "建立後對方即可用這個帳號登入後台。"}
+                {isPersonalRole(actor.role) && editing
+                  ? "可以更新名稱、Email、頭像與密碼。留空密碼表示維持原密碼。"
+                  : editing
+                    ? "更新顯示資料、角色或密碼。留空密碼表示維持原密碼。"
+                    : "建立後對方即可用這個帳號登入後台。"}
               </p>
               <div className="mt-5 grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-semibold text-[color:var(--muted-ink)] uppercase">
@@ -729,11 +925,12 @@ export function AdminUserManager({ initialItems, actor }: Props) {
                 </label>
               </div>
 
+              {isPersonalRole(actor.role) ? null : (
               <fieldset className="mt-4">
                 <legend className="text-xs font-semibold text-[color:var(--muted-ink)] uppercase">
                   角色
                 </legend>
-                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   {assignableRoles.map((role) => {
                     const selected = draft.role === role;
                     return (
@@ -769,7 +966,9 @@ export function AdminUserManager({ initialItems, actor }: Props) {
                   })}
                 </div>
               </fieldset>
+              )}
 
+              {isPersonalRole(actor.role) ? null : (
               <label className="mt-4 block text-xs font-semibold text-[color:var(--muted-ink)] uppercase">
                 狀態
                 <select
@@ -786,6 +985,7 @@ export function AdminUserManager({ initialItems, actor }: Props) {
                   <option value="disabled">停用，禁止登入</option>
                 </select>
               </label>
+              )}
 
               <fieldset className="mt-4">
                 <legend className="text-xs font-semibold text-[color:var(--muted-ink)] uppercase">

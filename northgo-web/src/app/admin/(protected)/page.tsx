@@ -1,12 +1,17 @@
 import Link from "next/link";
 import Image from "next/image";
+import { canViewAllEnquiries } from "@/lib/admin-permissions";
 import { countEnquiries, countEnquiriesByStatus } from "@/lib/enquiries";
 import { isSanityConfigured } from "@/lib/sanity";
 import { getAdminSession, isAdminAuthConfigured } from "@/lib/admin-auth";
 import {
+  adminRoleLabel,
   canManageUsers,
+  defaultAdminRole,
   ensureBootstrapOwner,
+  isPersonalRole,
   listAdminUsers,
+  resolveActorRole,
   type AdminRole,
 } from "@/lib/admin-users";
 import { getAllServices } from "@/content/services";
@@ -15,19 +20,21 @@ import { legalSlugs, serviceSlugs } from "@/lib/site";
 
 export default async function AdminDashboardPage() {
   await ensureBootstrapOwner();
-  const [enquiryCount, enquiryCounts, users, session] = await Promise.all([
-    countEnquiries(),
-    countEnquiriesByStatus(),
-    listAdminUsers(),
-    getAdminSession(),
+  const session = await getAdminSession();
+  const role = (
+    session ? await resolveActorRole(session.u) : defaultAdminRole()
+  ) as AdminRole;
+  const showUsers = canManageUsers(role);
+  const enquiryHandler = canViewAllEnquiries(role) ? undefined : session?.u;
+  const [enquiryCount, enquiryCounts, users] = await Promise.all([
+    countEnquiries({ handlerUsername: enquiryHandler }),
+    countEnquiriesByStatus(enquiryHandler),
+    showUsers ? listAdminUsers() : Promise.resolve([]),
   ]);
   const services = getAllServices("zh-tw");
   const sanityReady = isSanityConfigured();
   const authReady = isAdminAuthConfigured();
-  const role = (session?.role || "owner") as AdminRole;
-  const showUsers = canManageUsers(role);
-  const roleLabel = (value: AdminRole) =>
-    value === "owner" ? "擁有者" : value === "admin" ? "管理員" : "編輯者";
+  const roleLabel = (value: AdminRole) => adminRoleLabel(value);
   const activeUsers = users.filter((user) => user.status === "active");
   const adminNames = activeUsers
     .filter((user) => user.role === "admin")
@@ -49,18 +56,24 @@ export default async function AdminDashboardPage() {
     {
       label: "客戶詢問",
       value: String(enquiryCount),
-      detail: `新進 ${enquiryCounts.new} · 處理中 ${enquiryCounts.in_progress}`,
+      detail: canViewAllEnquiries(role)
+        ? `新進 ${enquiryCounts.new} · 處理中 ${enquiryCounts.in_progress}`
+        : `你負責的詢問 · 新進 ${enquiryCounts.new} · 處理中 ${enquiryCounts.in_progress}`,
       href: "/admin/enquiries",
     },
-    {
-      label: "後台使用者",
-      value: String(users.length),
-      detail:
-        adminNames.length > 0
-          ? `啟用 ${activeUsers.length} · ${adminNames.join("、")}`
-          : `啟用 ${activeUsers.length} · 尚無管理員`,
-      href: showUsers ? "/admin/users" : "/admin",
-    },
+    ...(showUsers
+      ? [
+          {
+            label: "後台使用者",
+            value: String(users.length),
+            detail:
+              adminNames.length > 0
+                ? `啟用 ${activeUsers.length} · ${adminNames.join("、")}`
+                : `啟用 ${activeUsers.length} · 尚無管理員`,
+            href: "/admin/users",
+          },
+        ]
+      : []),
     {
       label: "法務頁面",
       value: String(legalSlugs.length),
@@ -113,6 +126,7 @@ export default async function AdminDashboardPage() {
         ))}
       </div>
 
+      {showUsers ? (
       <section className="mt-8 rounded-2xl border border-[color:var(--navy)]/8 bg-white p-6 shadow-[0_10px_30px_rgba(6,36,69,0.05)]">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -123,14 +137,12 @@ export default async function AdminDashboardPage() {
               這些帳號可登入後台，使用詢問、內容與總覽。
             </p>
           </div>
-          {showUsers ? (
-            <Link
-              href="/admin/users"
-              className="rounded-full border border-[color:var(--navy)]/15 bg-white px-4 py-2 text-sm font-semibold text-[color:var(--navy)] transition hover:border-[color:var(--navy)]/35"
-            >
-              管理使用者
-            </Link>
-          ) : null}
+          <Link
+            href="/admin/users"
+            className="rounded-full border border-[color:var(--navy)]/15 bg-white px-4 py-2 text-sm font-semibold text-[color:var(--navy)] transition hover:border-[color:var(--navy)]/35"
+          >
+            管理使用者
+          </Link>
         </div>
         <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {activeUsers.map((user) => (
@@ -153,6 +165,7 @@ export default async function AdminDashboardPage() {
           ))}
         </ul>
       </section>
+      ) : null}
 
       <section className="mt-8 grid gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-[color:var(--navy)]/8 bg-white p-6 shadow-[0_10px_30px_rgba(6,36,69,0.05)]">
@@ -213,6 +226,13 @@ export default async function AdminDashboardPage() {
                 className="rounded-full border border-[color:var(--navy)]/15 bg-white px-5 py-2.5 text-sm font-semibold text-[color:var(--navy)] transition hover:border-[color:var(--navy)]/35"
               >
                 使用者管理
+              </Link>
+            ) : isPersonalRole(role) ? (
+              <Link
+                href="/admin/users"
+                className="rounded-full border border-[color:var(--navy)]/15 bg-white px-5 py-2.5 text-sm font-semibold text-[color:var(--navy)] transition hover:border-[color:var(--navy)]/35"
+              >
+                我的資料
               </Link>
             ) : null}
             <Link

@@ -1,19 +1,16 @@
 import { NextResponse } from "next/server";
 import { getAdminSession, type AdminSession } from "@/lib/admin-auth";
 import {
+  adminRoleLabel,
   canManageUsers,
   ensureBootstrapOwner,
-  getAdminUserByUsername,
+  resolveActorRole,
   type AdminRole,
 } from "@/lib/admin-users";
 
 async function resolveSessionRole(session: AdminSession): Promise<AdminRole> {
-  if (session.role) return session.role;
   await ensureBootstrapOwner();
-  const user = await getAdminUserByUsername(session.u);
-  if (user?.role) return user.role;
-  // Legacy single-admin cookies (pre multi-user) keep full access.
-  return "owner";
+  return resolveActorRole(session.u);
 }
 
 export async function requireAdmin() {
@@ -40,7 +37,7 @@ export async function requireUserManager() {
     return {
       session: result.session,
       error: NextResponse.json(
-        { error: "Forbidden: user management requires owner or admin" },
+        { error: `${adminRoleLabel(role)}不得修改其他成員資料，也不得新增管理者` },
         { status: 403 },
       ),
     };

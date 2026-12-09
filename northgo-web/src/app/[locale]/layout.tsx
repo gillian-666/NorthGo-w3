@@ -8,6 +8,7 @@ import { OrganizationJsonLd } from "@/components/JsonLd";
 import { LocaleHtmlLang } from "@/components/LocaleHtmlLang";
 import { routing, localeHtmlLang, type Locale } from "@/i18n/routing";
 import { assetPath } from "@/lib/paths";
+import { listPublicMenu } from "@/lib/site-menus";
 
 type Props = {
   children: React.ReactNode;
@@ -24,6 +25,7 @@ export default async function LocaleLayout({ children, params }: Props) {
 
   setRequestLocale(locale);
   const messages = await getMessages();
+  const menu = await listPublicMenu(locale as Locale);
   const htmlLang = localeHtmlLang[locale as Locale];
   const heroGlobe = `url("${assetPath("/brand/globe-light-ocean.jpg")}")`;
 
@@ -38,11 +40,11 @@ export default async function LocaleLayout({ children, params }: Props) {
           {(messages as { nav?: { skip?: string } }).nav?.skip ??
             "Skip to content"}
         </a>
-        <Header />
+        <Header items={menu} />
         <main id="main" className="flex-1">
           {children}
         </main>
-        <Footer />
+        <Footer items={menu} />
         <OrganizationJsonLd />
         <Analytics />
       </NextIntlClientProvider>

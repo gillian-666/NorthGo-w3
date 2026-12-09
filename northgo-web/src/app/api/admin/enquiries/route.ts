@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { allowedEnquiryStatus } from "@/lib/admin-permissions";
+import { adminRoleLabel, type AdminRole } from "@/lib/admin-users";
 import {
   addEnquiry,
   enquiryStatuses,
@@ -21,24 +23,31 @@ const createSchema = z.object({
 });
 
 export async function GET(request: Request) {
-  const { error } = await requireAdmin();
-  if (error) return error;
+  const { error, session } = await requireAdmin();
+  if (error || !session) {
+    return error ?? NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
+  const role = (session.role || "editor") as AdminRole;
   const { searchParams } = new URL(request.url);
   const statusParam = searchParams.get("status");
   const status =
     statusParam && enquiryStatuses.includes(statusParam as EnquiryStatus)
       ? (statusParam as EnquiryStatus)
       : undefined;
+  const handlerUsername = role === "editor" ? session.u : undefined;
 
-  const items = await listEnquiries(200, status);
+  const items = await listEnquiries(200, { status, handlerUsername });
   return NextResponse.json({ items });
 }
 
 export async function POST(request: Request) {
-  const { error } = await requireAdmin();
-  if (error) return error;
+  const { error, session } = await requireAdmin();
+  if (error || !session) {
+    return error ?? NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
+  const role = (session.role || "editor") as AdminRole;
   let json: unknown;
   try {
     json = await request.json();
@@ -52,6 +61,14 @@ export async function POST(request: Request) {
   }
 
   const data = parsed.data;
+  const status = data.status || "new";
+  if (!allowedEnquiryStatus(role, status)) {
+    return NextResponse.json(
+      { error: `${adminRoleLabel(role)}新增詢問時，狀態只能是新進或處理中` },
+      { status: 403 },
+    );
+  }
+
   const item = await addEnquiry({
     name: data.name,
     company: data.company,
@@ -61,8 +78,9 @@ export async function POST(request: Request) {
     tradeLane: data.tradeLane || undefined,
     message: data.message,
     delivery: "log",
-    status: data.status || "new",
+    status,
     notes: data.notes || "",
+    handlerUsername: role === "editor" ? session.u : undefined,
   });
 
   return NextResponse.json({ item }, { status: 201 });
